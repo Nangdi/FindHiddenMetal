@@ -28,6 +28,8 @@ public class PlayPanel : PanelBase
     public event Action OnHome;
     // 칸을 눌렀을 때 (소리 연결용). Full = 이미 다 골라서 더 고를 수 없음
     public event Action<CellTap> OnCellTap;
+    // 같은 때, 누른 칸 위치와 함께 (통계 기록용)
+    public event Action<CellTap, GridPos> OnCellTapAt;
 
     private readonly List<GridCellView> selected = new List<GridCellView>();
     private int maxSelect = 1;
@@ -115,6 +117,7 @@ public class PlayPanel : PanelBase
         else tap = CellTap.Full;
         RefreshSelectionUI();
         OnCellTap?.Invoke(tap);
+        OnCellTapAt?.Invoke(tap, new GridPos(cell.X, cell.Y));
     }
 
     private void ClearSelection()

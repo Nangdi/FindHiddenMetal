@@ -12,12 +12,14 @@ using UnityEngine;
 //  tick (남은 시간 warnSeconds 이하일 때 1초마다) / timeup (시간 종료)
 //  결과 순차 공개(ResultPanel): picks (내가 고른 칸 표시) / correct (정답 일치) / wrong (오답) / reveal (전체 정답 공개)
 //                               success (모두 찾음) / finish (모두 찾지 못함) - 랭킹이 나타날 때
+//  warning : 컨트롤러 경고 패널이 나타날 때 (연결 끊김·응답 없음)
 public class MetalSoundDirector : MonoBehaviour
 {
     [SerializeField] private FlowController flow;
     [SerializeField] private CountdownPanel countdownPanel;
     [SerializeField] private PlayPanel playPanel;
     [SerializeField] private ResultPanel resultPanel;
+    [SerializeField] private WarningPanel warningPanel;
     [Tooltip("남은 시간이 이 값(초) 이하가 되면 1초마다 tick")]
     [SerializeField] private int warnSeconds = 5;
 
@@ -30,10 +32,12 @@ public class MetalSoundDirector : MonoBehaviour
         if (countdownPanel == null) countdownPanel = FindObjectOfType<CountdownPanel>(true);
         if (playPanel == null) playPanel = FindObjectOfType<PlayPanel>(true);
         if (resultPanel == null) resultPanel = FindObjectOfType<ResultPanel>(true);
+        if (warningPanel == null) warningPanel = FindObjectOfType<WarningPanel>(true);
 
         if (countdownPanel != null) countdownPanel.OnNumber += _ => SoundManager.PlaySfx("count");
         if (playPanel != null) playPanel.OnCellTap += OnCellTap;
         if (resultPanel != null) resultPanel.OnReveal += OnReveal;
+        if (warningPanel != null) warningPanel.OnShown += () => SoundManager.PlaySfx("warning");
         if (GameTimer.Instance != null) GameTimer.Instance.OnTimeOver += OnTimeOver;
     }
 

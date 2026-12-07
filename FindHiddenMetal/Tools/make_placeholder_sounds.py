@@ -420,6 +420,15 @@ def sfx_finish():
     return echo(out, 0.14, 0.3, 0.25, 3)
 
 
+def sfx_warning():
+    # 컨트롤러 경고: 두 음을 번갈아 두 번 울리는 경보 삑 (부드러운 사각파, 귀를 찌르지 않게 저역 통과)
+    out = np.zeros(int(RATE * 1.3))
+    for k, n in enumerate((81, 76, 81, 76)):
+        s = lp(osc(hz(n), 0.2, "square"), 2200) * adsr(int(RATE * 0.2), 0.005, 0.05, 0.7, 0.06)
+        place(out, k * 0.24, s, 0.45)
+    return echo(out, 0.12, 0.2, 0.15, 2)
+
+
 # ── 저장 ─────────────────────────────────────────────
 
 def save(name, samples, force, peak=0.85):
@@ -456,6 +465,7 @@ SFX = [
     ("reveal", sfx_reveal, 0.9, 1.0),
     ("success", sfx_success, 0.85, 1.0),
     ("finish", sfx_finish, 0.85, 1.0),
+    ("warning", sfx_warning, 0.7, 0.8),
 ]
 
 TABLE = {

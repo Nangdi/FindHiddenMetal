@@ -17,6 +17,16 @@
       },
       "hash": "aa5fc638d623f56178d50329d9ad8c541a57fe66"
     },
+    "com.nangdi.exhibit-kit": {
+      "version": "https://github.com/Nangdi/unity-exhibit-kit.git#v1.0.3",
+      "depth": 0,
+      "source": "git",
+      "dependencies": {
+        "com.unity.textmeshpro": "3.0.6",
+        "com.unity.ugui": "1.0.0"
+      },
+      "hash": "4ef8077ff4be9b3ec09e9e93370ea920ab323303"
+    },
     "com.unity.collab-proxy": {
       "version": "2.12.4",
       "depth": 0,

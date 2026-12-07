@@ -12,10 +12,13 @@ using UnityEngine;
 // - 체험 중 HOME을 누르면 기록 없이 원판을 돌리고 대기 화면으로 간다.
 // - 결과 화면을 닫으면 LED 소등 + 원판 90도 회전, 완료 신호를 받은 뒤 다음 체험을 받는다.
 // - "체험 시작하기"를 누르면 컨트롤러에 STATE?로 원판 단계를 묻고, 받은 단계(STATE,n)로 이번 체험 정답을 정한다.
-//   stateCheckTimeoutSeconds 안에 응답이 없으면 PC 저장 단계로 진행하고 경고를 남긴다.
+//   stateCheckTimeoutSeconds 안에 응답이 없으면 체험을 멈추고 컨트롤러 경고 패널을 띄운다 (경고를 끄면 PC 저장 단계로 진행).
+// - 컨트롤러 경고(gameSettingData.controllerWarning, ESC 설정창): "체험 시작하기" 때 포트가 닫혀 있거나 단계 응답이 없을 때,
+//   결과 뒤 원판 회전 완료 신호(ROT_DONE)를 받지 못했을 때 "연결이 끊겼습니다/응답이 없습니다" + 재연결·재부팅 안내를 띄운다.
 // - 3·2·1 카운트가 끝나고 체험이 시작될 때 컨트롤러에 START를 보낸다.
 // - 체험 안내·결과 화면에서 idleTimeoutSeconds(기본 30초) 동안 입력이 없으면 대기 화면으로 간다.
 //   결과 화면이면 결과 닫기와 같이 원판을 돌린다. 체험 중에는 무입력이어도 제한 시간까지 진행한다.
+// - 관람 통계(MetalStats): 체험 1회가 끝날 때(결과 화면을 나갈 때, 중단·무입력 복귀 때) 월별 CSV에 기록한다.
 // - 대기 화면에서 F3: 정답 편집 모드(Edit). 지금 원판 배치를 0단계 정답으로 입력하고 회전 방향을 정한다.
 public class FlowController : MonoBehaviour
 {
@@ -29,6 +32,8 @@ public class FlowController : MonoBehaviour
     [SerializeField] private ResultPanel resultPanel;
     [SerializeField] private ReadyPanel readyPanel;
     [SerializeField] private EditPanel editPanel;
+    [Tooltip("컨트롤러 이상 경고 (모든 화면 위). 비워두면 로그만 남김")]
+    [SerializeField] private WarningPanel warningPanel;
 
     [Header("연출")]
     [Tooltip("시간이 끝난 뒤 결과 화면까지 기다리는 시간(초). 정답 확인을 누르면 바로 넘어간다")]
@@ -55,16 +60,27 @@ public class FlowController : MonoBehaviour
 
     private static GameDynamicData Config => JsonManager.instance.gameDynamicData;
     private static MetalDeviceLink Device => MetalDeviceLink.Link;
+    private static MetalStats Stats => MetalStats.Instance;
+    private static bool WarningEnabled => JsonManager.instance.gameSettingData.controllerWarning;
+
+    private const string TitleDisconnected = "컨트롤러 연결이 끊겼습니다";
+    private const string TitleNoResponse = "컨트롤러 응답이 없습니다";
 
     private void Start()
     {
         ranking = new RankingStore(Config.rankingKeepDays);
 
         if (idlePanel != null) idlePanel.OnStart += StartExperience;
-        if (guidePanel != null) guidePanel.OnConfirm += () => GoTo(State.Countdown);
+        if (guidePanel != null) guidePanel.OnConfirm += () =>
+        {
+            if (Current != State.Guide) return;
+            if (Stats != null) Stats.GuideConfirmed();
+            GoTo(State.Countdown);
+        };
         if (countdownPanel != null) countdownPanel.OnDone += () => { if (Current == State.Countdown) GoTo(State.Play); };
         if (playPanel != null) playPanel.OnSubmit += Submit;
         if (playPanel != null) playPanel.OnHome += AbortPlay;
+        if (playPanel != null) playPanel.OnCellTapAt += (tap, pos) => { if (Stats != null) Stats.CellTapped(tap, pos); };
         if (resultPanel != null) resultPanel.OnClose += CloseResult;
         if (editPanel != null)
         {
@@ -79,10 +95,12 @@ public class FlowController : MonoBehaviour
         {
             Device.OnRotationDone += OnRotationDone;
             Device.OnStateReceived += OnStateReceived;
+            Device.OnRotationFailed += OnRotationFailed;
         }
         else Debug.LogWarning("MetalDeviceLink 없음 - 원판 회전 없이 진행");
 
         Screen.sleepTimeout = SleepTimeout.NeverSleep;
+        if (warningPanel != null) warningPanel.Hide();
         GoTo(State.Idle);
     }
 
@@ -93,6 +111,7 @@ public class FlowController : MonoBehaviour
         {
             Device.OnRotationDone -= OnRotationDone;
             Device.OnStateReceived -= OnStateReceived;
+            Device.OnRotationFailed -= OnRotationFailed;
         }
     }
 
@@ -119,6 +138,7 @@ public class FlowController : MonoBehaviour
             if (playPanel != null) playPanel.SetTime(timer.CurrentTime, timer.TimeLimit);
         }
 
+        CheckStageResponse();
         CheckIdleTimeout();
     }
 
@@ -138,6 +158,7 @@ public class FlowController : MonoBehaviour
         switch (next)
         {
             case State.Idle:
+                stageCheckTime = -1f;
                 Resources.UnloadUnusedAssets();
                 break;
             case State.Countdown:
@@ -156,6 +177,13 @@ public class FlowController : MonoBehaviour
     private void StartExperience()
     {
         if (Current != State.Idle) return;
+        if (Stats != null) Stats.BeginSession();
+        if (WarningEnabled && (Device == null || !Device.IsDeviceOpen))
+        {
+            if (Stats != null) Stats.Aborted("controllerError", "Idle");
+            ShowControllerWarning(TitleDisconnected, "체험을 시작할 때 컨트롤러 포트가 열려 있지 않습니다.");
+            return;
+        }
         RequestStageCheck();
         GoTo(State.Guide);
     }
@@ -192,11 +220,59 @@ public class FlowController : MonoBehaviour
             if (Current != State.Play) { playRoutine = null; yield break; }
 
             if (Device.LastStateTime < stageCheckTime)
+            {
+                if (WarningEnabled)
+                {
+                    playRoutine = null;
+                    AbortNoStageResponse();
+                    yield break;
+                }
                 Device.Note($"[단계 확인] 응답 없음({Config.stateCheckTimeoutSeconds}s) - PC 저장값 {Device.RotationIndex}단계로 진행", true);
+            }
         }
         stageCheckTime = -1f;
         playRoutine = null;
         StartPlay();
+    }
+
+    // 체험 안내·카운트다운 중에 단계 응답 시간이 지나면 바로 멈춘다 (경고가 켜져 있을 때).
+    // 진행 화면에 들어간 뒤의 대기는 BeginPlayRoutine이 처리한다.
+    private void CheckStageResponse()
+    {
+        if (Current != State.Guide && Current != State.Countdown) return;
+        if (stageCheckTime < 0f || Device == null || !WarningEnabled) return;
+        if (Device.LastStateTime >= stageCheckTime) return;
+        if (Time.unscaledTime - stageCheckTime < Config.stateCheckTimeoutSeconds) return;
+        AbortNoStageResponse();
+    }
+
+    // 단계 확인에 응답이 없음: 정답을 믿을 수 없고 START도 전달되지 않으므로 체험을 시작하지 않는다.
+    private void AbortNoStageResponse()
+    {
+        float timeout = Config.stateCheckTimeoutSeconds;
+        Device.Note($"[단계 확인] 응답 없음({timeout}s) - 체험을 멈추고 경고 표시", true);
+        if (Stats != null) Stats.Aborted("controllerError", Current.ToString());
+        GoTo(State.Idle);
+        ShowControllerWarning(TitleNoResponse, $"원판 단계 확인(STATE?)에 {timeout:0.#}초 동안 응답이 없습니다.");
+    }
+
+    // 결과 뒤(또는 정답 편집 중) 원판 회전에서 컨트롤러와 통신하지 못함. 흐름은 회전된 것으로 보고 계속 간다.
+    private void OnRotationFailed(bool portOpen)
+    {
+        if (!WarningEnabled) return;
+        if (portOpen)
+            ShowControllerWarning(TitleNoResponse,
+                $"원판 회전 완료 신호(ROT_DONE)를 {Mathf.Max(1f, Config.rotateTimeoutSeconds):0.#}초 동안 받지 못했습니다.");
+        else
+            ShowControllerWarning(TitleDisconnected, "원판을 돌릴 때 컨트롤러 포트가 열려 있지 않습니다.");
+    }
+
+    private void ShowControllerWarning(string title, string detail)
+    {
+        string message = $"[컨트롤러 경고] {title} - {detail}";
+        if (Device != null) Device.Note(message, true);
+        else Debug.LogWarning(message);
+        if (warningPanel != null) warningPanel.Set(title, detail);
     }
 
     private void StartPlay()
@@ -215,6 +291,7 @@ public class FlowController : MonoBehaviour
 
         if (GameTimer.Instance != null) GameTimer.Instance.SetTimeLimit(Config.timeLimitSeconds);
         if (GameManager.Instance != null) GameManager.Instance.StartGame();
+        if (Stats != null) Stats.PlayStarted(Config.timeLimitSeconds);
     }
 
     // 정답 확인은 한 번뿐: 고른 칸을 한꺼번에 판정하고 바로 결과 화면으로 간다.
@@ -274,15 +351,19 @@ public class FlowController : MonoBehaviour
         data.rank = ranking.GetRank(data.mine);
         data.top = ranking.GetTop(Config.rankingShowCount);
 
+        if (Stats != null) Stats.Finished(data, timeOver, positions.Count);
+
         if (timeOver) yield return new WaitForSecondsRealtime(finishHoldSeconds);
 
         if (resultPanel != null) resultPanel.Set(data);
         GoTo(State.Result);
+        if (Stats != null) Stats.ResultShown();
     }
 
     private void CloseResult()
     {
         if (Current != State.Result) return;
+        if (Stats != null) Stats.ResultClosed("home");
         ResetDevice();
     }
 
@@ -320,10 +401,12 @@ public class FlowController : MonoBehaviour
         {
             case State.Guide:
                 Debug.Log("무입력 - 체험 안내에서 대기 화면으로");
+                if (Stats != null) Stats.Aborted("idle", "Guide");
                 GoTo(State.Idle);
                 break;
             case State.Result:
                 Debug.Log("무입력 - 결과 화면 닫기");
+                if (Stats != null) Stats.ResultClosed("idle");
                 ResetDevice();
                 break;
         }
@@ -333,7 +416,8 @@ public class FlowController : MonoBehaviour
     private void AbortPlay()
     {
         if (Current != State.Play || finishing) return;
-        Debug.Log("체험 중단 - 기록 없이 대기 화면으로");
+        Debug.Log("체험 중단 - 랭킹 기록 없이 대기 화면으로");
+        if (Stats != null) Stats.Aborted("home", "Play");
         if (GameManager.Instance != null) GameManager.Instance.EndGame();
         ResetDevice();
     }

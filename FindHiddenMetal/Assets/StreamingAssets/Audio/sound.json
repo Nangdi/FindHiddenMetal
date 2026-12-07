@@ -96,6 +96,11 @@
             "key": "picks",
             "file": "sfx_picks.wav",
             "volume": 0.9
+        },
+        {
+            "key": "warning",
+            "file": "sfx_warning.wav",
+            "volume": 0.8
         }
     ]
 }

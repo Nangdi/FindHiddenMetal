@@ -51,6 +51,7 @@
 | `reveal` | sfx_reveal.wav | 결과 화면 ③ 전체 정답 공개 (못 찾은 정답을 한꺼번에 보여 줄 때) |
 | `success` | sfx_success.wav | 결과 공개가 끝나고 랭킹이 나타날 때 - 8개 모두 찾음 |
 | `finish` | sfx_finish.wav | 결과 공개가 끝나고 랭킹이 나타날 때 - 모두 찾지는 못함 |
+| `warning` | sfx_warning.wav | 컨트롤러 경고 창이 나타날 때 (연결 끊김·응답 없음) |
 
 결과 화면 순서: ① 내가 고른 칸 전체 표시 → ② 고른 순서대로 한 칸씩 맞음/틀림 → ③ 전체 정답 공개 → 랭킹.
 ② 의 간격은 `Setting.json` 의 `revealStepSeconds`(기본 0.6초, ESC 설정창에도 있음)이고, 0이면 공개 연출 없이 한꺼번에 보여 줍니다.

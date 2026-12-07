@@ -17,6 +17,7 @@ using static MetalUIKit;
 //      └ Panel_xxx.prefab (Idle, Guide, Countdown, Play, Result, Ready, Edit)
 //         ├ StaticLayer  : 정적 PNG 한 장 (4.Sprite/Static/Static_xxx.png)
 //         └ 동적 요소    : 버튼, 숫자, 격자 칸(GridCell/ResultCell 런타임 생성), 랭킹 줄(RankRow 런타임 생성)
+//      └ Panel_Warning.prefab (Frame 마지막 자식 = 모든 화면 위) : 컨트롤러 경고, 정적 레이어 없이 글자·버튼만
 //
 // 이미 있는 프리팹은 덮어쓰지 않는다. 직접 수정한 프리팹을 지키기 위해서다.
 // 프리팹을 처음 상태로 되돌리고 싶으면 해당 .prefab 파일을 지운 뒤 다시 실행한다.
@@ -25,6 +26,7 @@ public static class MetalPrefabBuilder
     private const string CanvasName = "Canvas_FindHiddenMetal";
     private const string SystemName = "MetalSystem";
     private const string FrameName = "Frame"; // 기준 해상도 크기의 화면 틀 (패널들의 부모)
+    private const string WarningPanelName = "Warning"; // 컨트롤러 경고 (정적 레이어 없음, PanelNames에 넣지 않음)
 
     // 랭킹 줄 (결과 화면 랭킹 박스 폭, 줄 높이)
     private const float RankRowWidth = 1050f;
@@ -62,6 +64,7 @@ public static class MetalPrefabBuilder
             panels.Add(GetOrCreate(PanelPrefabPath(panel), panelBuilders[panel]));
 
         GameObject canvasPrefab = GetOrCreate(CanvasPrefabPath, () => CreateCanvas(panels));
+        EnsureWarningPanel(canvasPrefab);
 
         // 격자 칸을 정적 레이어 그림의 실제 칸 위치에 맞춘다
         MetalGridMeasure.MeasureAll();
@@ -448,6 +451,67 @@ public static class MetalPrefabBuilder
         return button;
     }
 
+    // 컨트롤러 경고 (모든 화면 위에 덮는 창). 디자인 시안이 없어 Kit 색과 Unity 기본 스프라이트로 만든다.
+    // 반투명 막(Background)이 아래 화면 터치를 막는다.
+    private static GameObject CreateWarningPanel()
+    {
+        RectTransform panel = StretchFull(CreateRect("Panel_" + WarningPanelName, null));
+        panel.sizeDelta = Vector2.zero;
+        Image dim = AddImage(StretchFull(CreateRect("Background", panel)), new Color(0f, 0f, 0f, 0.75f));
+        dim.raycastTarget = true;
+
+        Sprite round = AssetDatabase.GetBuiltinExtraResource<Sprite>("UI/Skin/UISprite.psd");
+        Sprite circle = AssetDatabase.GetBuiltinExtraResource<Sprite>("UI/Skin/Knob.psd");
+        RectTransform box = Place(CreateRect("Box_Warning", panel), Vector2.zero, new Vector2(1000, 860));
+        Image boxImage = AddSprite(box, round, Color.white);
+        boxImage.type = Image.Type.Sliced;
+        boxImage.raycastTarget = true;
+
+        RectTransform icon = Place(CreateRect("Icon", box), new Vector2(0, 280), new Vector2(170, 170));
+        AddSprite(icon, circle, AccentColor);
+        AddText(StretchFull(CreateRect("Label", icon)), "!", 120, LightTextColor, true);
+
+        TMP_Text title = CreateText(box, "TitleText", "컨트롤러 응답이 없습니다", new Vector2(0, 120), new Vector2(920, 90), 60,
+            TextColor, true);
+        title.enableWordWrapping = false;
+        title.enableAutoSizing = true;
+        title.fontSizeMin = 40;
+        title.fontSizeMax = 60;
+        TMP_Text detail = CreateText(box, "DetailText", "원판 회전 완료 신호(ROT_DONE)를 15초 동안 받지 못했습니다.", new Vector2(0, 20),
+            new Vector2(900, 90), 32, SubTextColor);
+        CreateText(box, "GuideText", "컨트롤러 케이블과 전원을 확인해 다시 연결한 뒤\n<color=#" +
+            ColorUtility.ToHtmlStringRGB(AccentColor) + ">PC를 재부팅</color>해 주세요.", new Vector2(0, -120), new Vector2(920, 150), 42, TextColor, true);
+
+        Button close = CreateBoxButton(box, "CloseButton", "확인", new Vector2(0, -320), new Vector2(460, 130), 48, AccentColor, out _);
+
+        var view = panel.gameObject.AddComponent<WarningPanel>();
+        Wire(view, ("titleText", title), ("detailText", detail), ("closeButton", close));
+        return panel.gameObject;
+    }
+
+    // 경고 패널 프리팹을 만들고, 캔버스 프리팹의 Frame 맨 뒤(가장 위)에 없으면 넣는다.
+    // 캔버스 프리팹이 이미 있어도 경고 패널만 추가하기 위해 따로 둔다.
+    public static void EnsureWarningPanel(GameObject canvasPrefab)
+    {
+        GameObject warning = GetOrCreate(PanelPrefabPath(WarningPanelName), CreateWarningPanel);
+        string path = AssetDatabase.GetAssetPath(canvasPrefab);
+        GameObject root = PrefabUtility.LoadPrefabContents(path);
+        try
+        {
+            if (root.GetComponentInChildren<WarningPanel>(true) != null) return;
+            Transform frame = root.transform.Find(FrameName);
+            var panel = (GameObject)PrefabUtility.InstantiatePrefab(warning, frame != null ? frame : root.transform);
+            panel.transform.SetAsLastSibling();
+            panel.SetActive(false);
+            PrefabUtility.SaveAsPrefabAsset(root, path);
+            Debug.Log($"경고 패널 추가: {path}");
+        }
+        finally
+        {
+            PrefabUtility.UnloadPrefabContents(root);
+        }
+    }
+
     #endregion
 
     #region 캔버스와 씬
@@ -509,7 +573,8 @@ public static class MetalPrefabBuilder
             ("playPanel", canvas.GetComponentInChildren<PlayPanel>(true)),
             ("resultPanel", canvas.GetComponentInChildren<ResultPanel>(true)),
             ("readyPanel", canvas.GetComponentInChildren<ReadyPanel>(true)),
-            ("editPanel", canvas.GetComponentInChildren<EditPanel>(true)));
+            ("editPanel", canvas.GetComponentInChildren<EditPanel>(true)),
+            ("warningPanel", canvas.GetComponentInChildren<WarningPanel>(true)));
 
         SetupDeviceLink();
 

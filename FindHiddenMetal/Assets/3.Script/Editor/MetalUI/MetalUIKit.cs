@@ -50,6 +50,7 @@ public static class MetalUIKit
     public static readonly Color AccentColor = new Color32(250, 114, 85, 255);   // 주황 강조 (1위, 오답 수)
     public static readonly Color GreenColor = new Color32(0, 190, 124, 255);     // 선택 수, 찾은 금속
     public static readonly Color LightTextColor = Color.white;                   // 진한 배경 위 글자
+    public static readonly Color SubTextColor = new Color32(110, 113, 140, 255);  // 보조 설명 글자 (경고 상세 등)
     public static readonly Color CountdownColor = new Color32(247, 43, 0, 255);
     public static readonly Color DisabledTint = new Color(0.6f, 0.6f, 0.6f, 0.5f); // 누를 수 없는 버튼 색 곱 (운영자 화면)
     public static readonly Color DebugColor = new Color32(255, 0, 255, 255);     // 개발자용 정답 위치

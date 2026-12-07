@@ -42,6 +42,9 @@ public class MetalDeviceLink : SerialPortManager
     public event Action<int> OnRotationDone;
     // STATE,n 수신 (컨트롤러가 알려 준 현재 단계)
     public event Action<int> OnStateReceived;
+    // 회전을 요청했는데 컨트롤러와 통신하지 못함 (경고 패널). 체험 흐름은 OnRotationDone으로 계속 이어진다.
+    //  false = 열린 포트가 없음(연결 끊김), true = 포트는 열렸지만 ROT_DONE을 받지 못함(응답 없음)
+    public event Action<bool> OnRotationFailed;
 
     public int RotationIndex => state.rotationIndex;
     // 마지막으로 STATE,n 을 받은 시각 (Time.unscaledTime). 받은 적 없으면 -1.
@@ -107,7 +110,10 @@ public class MetalDeviceLink : SerialPortManager
         if (IsDeviceOpen)
             SendAll(CmdRotate);
         else
-            Debug.LogWarning("[장치] 열린 포트 없음 - 원판 회전을 흉내 냄");
+        {
+            Info("[장치] 열린 포트 없음 - 원판 회전을 흉내 냄", true);
+            OnRotationFailed?.Invoke(false);
+        }
 
         float wait = IsDeviceOpen
             ? Mathf.Max(1f, JsonManager.instance.gameDynamicData.rotateTimeoutSeconds)
@@ -119,7 +125,11 @@ public class MetalDeviceLink : SerialPortManager
     {
         yield return new WaitForSecondsRealtime(seconds);
         rotateRoutine = null;
-        if (isTimeout) Debug.LogWarning($"[장치] {MsgRotateDone} 응답 없음({seconds}s) - 회전된 것으로 처리");
+        if (isTimeout)
+        {
+            Info($"[장치] {MsgRotateDone} 응답 없음({seconds}s) - 회전된 것으로 처리", true);
+            OnRotationFailed?.Invoke(true);
+        }
         CompleteRotation(state.rotationIndex + NextStep());
     }
 
